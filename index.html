@@ -438,6 +438,16 @@ button.hold.on{background:#fff3d6;border-color:#d9a21b;color:#8a5a00}
 #list tr.held td:first-child{box-shadow:inset 4px 0 0 #b3bcc3}
 .chip.held{background:#eef0f2!important;color:#7b8590!important;border:1px dashed #9aa5ae}
 
+/* ===== opening summary pop-up ===== */
+.sagrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sacard{font:inherit;text-align:left;background:#fff;border:1px solid var(--line);border-top:4px solid #c9d3d9;border-radius:8px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:2px}
+.sacard:hover{background:#f1f7f7}
+.sacard b{font-size:28px;line-height:1.1}.sacard span{font-size:12px;color:var(--mute)}
+.sah{margin:16px 0 6px;font-size:14px}
+.sarow{padding:5px 10px;border-left:3px solid var(--line);margin-bottom:4px}
+.sarow small{color:var(--mute)}
+@media(max-width:560px){.sagrid{grid-template-columns:repeat(2,1fr)}}
+
 /* ---- printing: a numbered checklist, built into #printArea and the only thing printed ---- */
 #printArea{display:none;font:12px/1.35 Arial,"Segoe UI",sans-serif;color:#000}
 #printArea h1{font-size:19px;margin:0 0 3px}
@@ -689,10 +699,10 @@ button.hold.on{background:#fff3d6;border-color:#d9a21b;color:#8a5a00}
   </div>
   <div class="foot"><button class="danger" id="scDel" style="margin-right:auto" onclick="scDelete()">Delete</button><button onclick="closeM('mSc')">Cancel</button><button class="pri" onclick="scSave()">Save</button></div>
 </div></div>
-<div class="modal" id="mScAl"><div class="box" style="max-width:520px">
-  <h2>Statutory due dates</h2>
+<div class="modal" id="mScAl"><div class="box" style="max-width:600px">
+  <h2 id="saH">Today at a glance</h2>
   <div id="scAlBody"></div>
-  <div class="foot"><button onclick="closeM('mScAl')">Close</button><button onclick="closeM('mScAl');setSection('dues')">Open calendar</button></div>
+  <div class="foot"><button class="pri" onclick="closeM('mScAl')">Close</button></div>
 </div></div>
 <div class="modal" id="mScm"><div class="box" style="max-width:600px">
   <h2>Draft WhatsApp message</h2>
@@ -1086,7 +1096,7 @@ function call(fn){
 }
 function load(){
   busy(true);
-  google.script.run.withSuccessHandler(function(d){busy(false);D=d;paint();remind()}).withFailureHandler(fail).getData();
+  google.script.run.withSuccessHandler(function(d){busy(false);D=d;paint();remind();startupAlert()}).withFailureHandler(fail).getData();
 }
 
 /* ---- classification ---- */
@@ -1608,16 +1618,34 @@ function scMsgBuild(){
   var body=L.length?L.map(function(x){return '- *'+scFmt(x.date)+'* ('+SC_DAYS[new Date(x.date+'T00:00:00').getDay()]+'): '+x.title+(x.note?' ('+x.note+')':'')}).join('\n'):'(no due dates listed for this period)';
   $('scmTxt').value='Dear Sir / Madam,\n\n'+intro+'\n\n'+body+'\n\nKindly share the required details and documents at the earliest so that the filings are completed on time.\n\nRegards,\n'+scSign();
 }
-/* Pop-up when the software is opened: dues today and in 2 days */
-function scStartAlert(){
-  try{google.script.run.withSuccessHandler(function(d){
-    SC=d||[];SC_LOADED=true;
-    var tod=scToday(),d2=scAddDays(tod,2),T=SC.filter(function(x){return x.date===tod}),A=SC.filter(function(x){return x.date===d2});
-    if(!T.length&&!A.length)return;
-    function sec(t,l,w){return l.length?'<h3 style="margin:14px 0 6px;font-size:15px">'+t+'</h3>'+l.map(function(x){return '<div style="padding:6px 10px;border-left:4px solid '+(w==='today'?'#c0392b':'#d9a21b')+';background:'+(w==='today'?'#fdf1f0':'#fff9e8')+';margin-bottom:5px;border-radius:0 4px 4px 0"><b>'+esc(x.title)+'</b>'+(x.note?'<small style="display:block;color:var(--mute)">'+esc(x.note)+'</small>':'')+'</div>'}).join('')+'<button class="sm" onclick="closeM(\'mScAl\');scMsgOpen(\''+w+'\')">'+ic('chat')+'Draft WhatsApp message</button>':''}
-    $('scAlBody').innerHTML=sec('Due today ('+scFmt(tod)+')',T,'today')+sec('Due in 2 days ('+scFmt(d2)+')',A,'d2');
-    $('mScAl').classList.add('on');
-  }).withFailureHandler(function(){}).getStatAll()}catch(e){}
+/* Pop-up every time the software is opened: to-dos, statutory dues and routine checks */
+var SA_DONE=false;
+function startupAlert(){
+  if(SA_DONE)return;SA_DONE=true;
+  var pend=2,sd=null,rd=null;
+  function fin(){if(--pend)return;try{saShow(sd,rd)}catch(e){}}
+  try{google.script.run.withSuccessHandler(function(d){sd=d||[];SC=sd;SC_LOADED=true;fin()}).withFailureHandler(function(){fin()}).getStatAll()}catch(e){fin()}
+  try{google.script.run.withSuccessHandler(function(d){rd=d||[];RC=rd;fin()}).withFailureHandler(function(){fin()}).getRoutineAll()}catch(e){fin()}
+}
+function saShow(sd,rd){
+  var tod=D.today||scToday(),d2=scAddDays(tod,2),h='';
+  var T=D.tasks.filter(isToday),O=D.tasks.filter(isOver);
+  var ST=(sd||[]).filter(function(x){return x.date===tod}),SA=(sd||[]).filter(function(x){return x.date===d2});
+  var RR=(rd||[]).filter(function(x){return !x.next||x.next<=tod});
+  function card(n,l,c,go){return '<button class="sacard" style="border-top-color:'+(n?c:'#c9d3d9')+'" onclick="closeM(\'mScAl\');setSection(\''+go+'\')"><b style="color:'+(n?c:'var(--mute)')+'">'+(n===null?'-':n)+'</b><span>'+l+'</span></button>'}
+  h+='<div class="sagrid">'+card(T.length,'To-dos due today','#b45309','todo')+card(O.length,'To-dos overdue','#b91c1c','todo')+
+     card(sd===null?null:ST.length,'Statutory dues today','#245b8f','dues')+card(rd===null?null:RR.length,'Routine checks due','#0f8b8d','rout')+'</div>';
+  function list(title,items,fn,more){if(!items.length)return '';return '<h3 class="sah">'+title+'</h3>'+items.slice(0,5).map(function(x){return '<div class="sarow">'+fn(x)+'</div>'}).join('')+(items.length>5?'<div class="sarow" style="color:var(--mute)">+'+(items.length-5)+' more</div>':'')}
+  h+=list('To-dos due today',T,function(t){return '<b>'+esc(t.title)+'</b>'+(t.staff?' <small>'+esc(t.staff)+'</small>':'')});
+  h+=list('To-dos overdue',O.slice().sort(function(a,b){return a.due<b.due?-1:1}),function(t){return '<b>'+esc(t.title)+'</b> <small>was due '+esc(fmt(t.due))+(t.staff?' - '+esc(t.staff):'')+'</small>'});
+  h+=list('Statutory dues today',ST,function(x){return '<b>'+esc(x.title)+'</b>'+(x.note?' <small>'+esc(x.note)+'</small>':'')});
+  if(ST.length)h+='<button class="sm" style="margin-top:6px" onclick="closeM(\'mScAl\');scMsgOpen(\'today\')">'+ic('chat')+'Draft WhatsApp message for today</button>';
+  h+=list('Statutory dues in 2 days ('+scFmt(d2)+')',SA,function(x){return '<b>'+esc(x.title)+'</b>'+(x.note?' <small>'+esc(x.note)+'</small>':'')});
+  if(SA.length)h+='<button class="sm" style="margin-top:6px" onclick="closeM(\'mScAl\');scMsgOpen(\'d2\')">'+ic('chat')+'Draft 2-day reminder message</button>';
+  h+=list('Routine checks due',RR,function(x){return '<b>'+esc(x.text)+'</b> <small>'+esc(x.freq)+(x.who?' - '+esc(x.who):'')+'</small>'});
+  if(!T.length&&!O.length&&!ST.length&&!SA.length&&!RR.length)h+='<p style="margin:14px 0 0;color:var(--mute)">Nothing is due today. All clear.</p>';
+  $('saH').textContent='Today at a glance - '+scFmt(tod);
+  $('scAlBody').innerHTML=h;$('mScAl').classList.add('on');
 }
 function scCopy(){
   var ta=$('scmTxt'),m=/Regards,\s*\n([^\n]+)\s*$/.exec(ta.value);if(m){try{localStorage.setItem('rtt_dsign',m[1].trim())}catch(e){}}
@@ -2214,7 +2242,6 @@ function saveSet(){closeM('mSet');call('saveSettings',$('setMail').value.trim(),
 
 document.addEventListener('keydown',function(e){if(e.key==='Escape')['mTask','mStaff','mSet','mWA','mRL','mSrc','mPrint'].forEach(closeM)});
 load();
-scStartAlert();
 </script>
 </body>
 </html>
